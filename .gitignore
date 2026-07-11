@@ -1,0 +1,5 @@
+node_modules/
+.env
+*.log
+triage-*.json
+.DS_Store

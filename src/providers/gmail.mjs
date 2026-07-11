@@ -1,0 +1,229 @@
+/**
+ * Gmail provider — OAuth (gmail.modify) over the raw REST API (no googleapis dep).
+ *
+ * Exposes the provider interface consumed by src/sort.mjs:
+ *   auth(env)            → interactive OAuth, returns { refreshToken }
+ *   connect(env)         → { list, ensureLabels, apply, accountEmail }
+ *
+ * Scope is gmail.modify: read + apply/remove labels + archive (remove INBOX).
+ * It CANNOT permanently delete mail — archiving only removes the INBOX label,
+ * so every action here is reversible from the Gmail UI.
+ */
+
+const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
+export const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
+
+// --- HTTP with retry/backoff on 429 + 5xx (matters at 4k-message scale) -----
+async function apiFetch(url, opts = {}, { retries = 4 } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, opts);
+    if (res.ok) return res;
+    if ((res.status === 429 || res.status >= 500) && attempt < retries) {
+      const wait = Math.min(2000 * 2 ** attempt, 15000) + Math.random() * 500;
+      await new Promise(r => setTimeout(r, wait));
+      continue;
+    }
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error?.message || body.error_description || `HTTP ${res.status} for ${url}`);
+  }
+}
+
+async function getAccessToken({ clientId, clientSecret, refreshToken }) {
+  const res = await apiFetch(TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      refresh_token: refreshToken,
+      grant_type: 'refresh_token',
+    }),
+  });
+  const data = await res.json();
+  return data.access_token;
+}
+
+// --- Message shaping --------------------------------------------------------
+function parseFrom(value) {
+  const v = String(value || '').trim();
+  const m = v.match(/^(?:"?([^"<]*?)"?\s*)?<([^>]+)>$/);
+  if (m) return { name: (m[1] || '').trim(), address: (m[2] || '').trim() };
+  return { name: '', address: v };
+}
+
+function collapse(s, max = 240) {
+  const t = String(s || '').replace(/\s+/g, ' ').trim();
+  return t.length > max ? t.slice(0, max) + '…' : t;
+}
+
+const ENTITIES = { '&amp;': '&', '&#39;': "'", '&quot;': '"', '&lt;': '<', '&gt;': '>', '&nbsp;': ' ' };
+const decode = s => String(s || '').replace(/&amp;|&#39;|&quot;|&lt;|&gt;|&nbsp;/g, m => ENTITIES[m]);
+
+async function fetchMeta(id, headers) {
+  const url = `${API}/messages/${id}?format=metadata` +
+    '&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date';
+  const res = await apiFetch(url, { headers });
+  const data = await res.json();
+  const h = {};
+  for (const hdr of data.payload?.headers || []) h[hdr.name.toLowerCase()] = hdr.value;
+  const { name, address } = parseFrom(h.from || '');
+  const date = data.internalDate
+    ? new Date(Number(data.internalDate)).toISOString().slice(0, 10)
+    : (h.date ? new Date(h.date).toISOString().slice(0, 10) : '');
+  return {
+    id,
+    date,
+    fromName: name,
+    fromAddress: address,
+    subject: h.subject || '',
+    snippet: collapse(decode(data.snippet || '')),
+    labelIds: data.labelIds || [],
+  };
+}
+
+// --- Provider interface -----------------------------------------------------
+export const gmail = {
+  name: 'gmail',
+
+  /** Interactive OAuth via a throwaway localhost redirect. Returns { refreshToken }. */
+  async auth(env) {
+    const { clientId, clientSecret } = env;
+    if (!clientId || !clientSecret) {
+      throw new Error(
+        'Set GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET in .env first.\n' +
+        'Create an OAuth "Desktop app" client at https://console.cloud.google.com/apis/credentials\n' +
+        '(enable the Gmail API; add yourself as a test user or publish the consent screen).'
+      );
+    }
+    const http = await import('http');
+    const crypto = await import('crypto');
+    const server = http.createServer();
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const port = server.address().port;
+    const redirectUri = `http://127.0.0.1:${port}`;
+    const state = crypto.randomBytes(8).toString('hex');
+
+    const authUrl = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: GMAIL_SCOPE,
+      access_type: 'offline',
+      prompt: 'consent',
+      state,
+    });
+
+    console.log('\nAuthorize Gmail access (read + label + archive) by opening this URL:\n\n' + authUrl + '\n');
+    try {
+      const { spawn } = await import('child_process');
+      if (process.platform === 'darwin') spawn('open', [authUrl], { stdio: 'ignore', detached: true }).unref();
+    } catch { /* open manually */ }
+
+    const code = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { server.close(); reject(new Error('Timed out after 5 min.')); }, 300000);
+      server.on('request', (req, res) => {
+        const u = new URL(req.url, redirectUri);
+        const err = u.searchParams.get('error');
+        const st = u.searchParams.get('state');
+        const c = u.searchParams.get('code');
+        res.writeHead(err || st !== state || !c ? 400 : 200, { 'Content-Type': 'text/html' });
+        if (err) { res.end(`<h2>Authorization failed: ${err}</h2>`); clearTimeout(timer); server.close(); return reject(new Error(err)); }
+        if (st !== state) { res.end('<h2>State mismatch — aborted.</h2>'); clearTimeout(timer); server.close(); return reject(new Error('OAuth state mismatch')); }
+        res.end('<h2>✓ Authorized. Close this tab and return to your terminal.</h2>');
+        clearTimeout(timer); server.close(); resolve(c);
+      });
+    });
+
+    const res = await fetch(TOKEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code, client_id: clientId, client_secret: clientSecret,
+        redirect_uri: redirectUri, grant_type: 'authorization_code',
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.refresh_token) {
+      throw new Error('Token exchange failed: ' + (data.error_description || data.error || `HTTP ${res.status}`) +
+        (res.ok ? '\n(No refresh_token — revoke prior access at myaccount.google.com/permissions and retry.)' : ''));
+    }
+    return { refreshToken: data.refresh_token };
+  },
+
+  /** Connect and return an operations client. */
+  async connect(env) {
+    if (!env.refreshToken) {
+      throw new Error('No GMAIL_REFRESH_TOKEN in .env. Run: node bin/inbox-sorter.mjs auth');
+    }
+    const token = await getAccessToken(env);
+    const headers = { Authorization: `Bearer ${token}` };
+
+    // Cache the label map lazily; ensureLabels creates any that are missing.
+    let labelCache = null;
+    async function loadLabels() {
+      if (labelCache) return labelCache;
+      const res = await apiFetch(`${API}/labels`, { headers });
+      const data = await res.json();
+      labelCache = new Map((data.labels || []).map(l => [l.name, l.id]));
+      return labelCache;
+    }
+
+    return {
+      /** List messages (metadata + snippet + labelIds), paging up to `max`. */
+      async list({ query = '', max = 1000, unreadOnly = false } = {}) {
+        const q = [query, unreadOnly ? 'is:unread' : ''].filter(Boolean).join(' ').trim();
+        const ids = [];
+        let pageToken = '';
+        do {
+          const params = new URLSearchParams({ maxResults: '500' });
+          if (q) params.set('q', q);
+          params.append('labelIds', 'INBOX');
+          if (pageToken) params.set('pageToken', pageToken);
+          const res = await apiFetch(`${API}/messages?${params}`, { headers });
+          const data = await res.json();
+          for (const m of data.messages || []) ids.push(m.id);
+          pageToken = data.nextPageToken || '';
+        } while (pageToken && ids.length < max);
+
+        const capped = ids.slice(0, max);
+        const out = [];
+        const CONCURRENCY = 10;
+        for (let i = 0; i < capped.length; i += CONCURRENCY) {
+          const rows = await Promise.all(capped.slice(i, i + CONCURRENCY).map(id => fetchMeta(id, headers)));
+          out.push(...rows);
+        }
+        return out;
+      },
+
+      /** Ensure each label name exists (creating missing ones). Returns name→id. */
+      async ensureLabels(names) {
+        const map = await loadLabels();
+        for (const name of names) {
+          if (map.has(name)) continue;
+          const res = await apiFetch(`${API}/labels`, {
+            method: 'POST',
+            headers: { ...headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name,
+              labelListVisibility: 'labelShow',
+              messageListVisibility: 'show',
+            }),
+          });
+          const created = await res.json();
+          map.set(name, created.id);
+        }
+        return map;
+      },
+
+      /** Add/remove labels on one message (removeLabelIds:['INBOX'] = archive). */
+      async apply(id, { addLabelIds = [], removeLabelIds = [] }) {
+        await apiFetch(`${API}/messages/${id}/modify`, {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ addLabelIds, removeLabelIds }),
+        });
+      },
+    };
+  },
+};

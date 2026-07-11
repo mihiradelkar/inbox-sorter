@@ -1,0 +1,23 @@
+{
+  "name": "inbox-sorter",
+  "version": "0.1.0",
+  "description": "Config-driven inbox organizer: deterministic bulk sorting + optional LLM triage. Gmail today, Outlook later.",
+  "type": "module",
+  "bin": {
+    "inbox-sorter": "bin/inbox-sorter.mjs"
+  },
+  "scripts": {
+    "auth": "node bin/inbox-sorter.mjs auth",
+    "sort": "node bin/inbox-sorter.mjs sort",
+    "sort:apply": "node bin/inbox-sorter.mjs sort --apply --archive",
+    "triage": "node bin/inbox-sorter.mjs triage --unread"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "yaml": "^2.5.1"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

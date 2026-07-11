@@ -1,0 +1,46 @@
+# inbox-sorter taxonomy — deterministic, zero-token bulk sorting.
+#
+# HOW MATCHING WORKS
+#   - A label matches if ANY `from:` substring appears in the sender, OR
+#     ANY `subject:` substring appears in the subject (case-insensitive).
+#   - ORDER = PRIORITY. The first label that matches wins. Put specific
+#     labels above broad ones.
+#   - A message matching nothing stays in the inbox (surfaced by `triage`).
+#
+# archive_after_label: true  → labeled mail is removed from the inbox by default
+#                              (only when you pass --archive). Set `archive: false`
+#                              on a label to keep those in the inbox even so.
+archive_after_label: true
+
+labels:
+  Receipts:
+    from: ["@stripe.com", "billing@", "receipts@", "noreply@amazon", "invoice@"]
+    subject: ["receipt", "invoice", "order #", "your order", "payment received", "payment confirmation"]
+
+  Finance:
+    from: ["chase.com", "@paypal.com", "@fidelity.com", "@wellsfargo", "@bankofamerica", "@venmo.com"]
+    subject: ["statement is ready", "account alert", "your statement"]
+
+  Travel:
+    from: ["@united.com", "@delta.com", "@aa.com", "@airbnb.com", "@booking.com", "@expedia"]
+    subject: ["itinerary", "boarding pass", "reservation", "flight confirmation", "check-in", "trip to"]
+
+  Shopping:
+    from: ["@amazon.", "@ebay.", "@etsy.com", "shipment-tracking@"]
+    subject: ["shipped", "out for delivery", "delivered", "tracking number", "your package"]
+
+  Social:
+    from: ["@facebookmail.com", "@linkedin.com", "@x.com", "@twitter.com", "@instagram.com", "@reddit"]
+    subject: ["mentioned you", "tagged you", "new connection", "sent you a", "commented on"]
+
+  Newsletters:
+    from: ["substack.com", "@mailchimp", "newsletter@", "@medium.com", "digest@", "@beehiiv"]
+    subject: ["newsletter", "weekly digest", "this week in", "your daily"]
+
+  Promotions:
+    from: ["marketing@", "promo@", "deals@", "offers@", "no-reply@e."]
+    subject: ["% off", "sale", "save now", "limited time", "don't miss", "flash sale", "coupon", "discount"]
+
+  Notifications:
+    from: ["no-reply@", "noreply@", "donotreply@", "automated@", "notifications@"]
+    subject: ["security code", "verification code", "verify your", "confirm your email", "sign-in", "password reset"]
