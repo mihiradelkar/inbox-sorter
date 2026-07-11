@@ -33,9 +33,26 @@ node bin/inbox-sorter.mjs auth   # one-time OAuth → writes GMAIL_REFRESH_TOKEN
 You need a Google Cloud OAuth "Desktop app" client with the Gmail API enabled.
 The scope is `gmail.modify` (read + label + archive — never permanent delete).
 
+## Safety model (read this before a big cleanup)
+
+- **Archiving never deletes.** `--archive` only removes the `INBOX` label. Every
+  message stays in *All Mail*, keeps its category label, and is fully searchable
+  and restorable. There is no delete path anywhere in this tool.
+- **Attachments are protected.** By default the sorter will **label but never
+  archive** any email that has an attachment — a blunt subject rule shouldn't
+  push a document (invoice, contract, statement PDF) out of your inbox.
+  (`--archive-attachments` overrides this; not recommended.)
+- **Unmatched mail is left alone.** Anything that matches no rule stays in the
+  inbox untouched — surfaced by `review` and `triage`, never archived.
+- **Always `review` then dry-run `sort` before `--apply`.**
+
 ## Usage
 
 ```bash
+# READ-ONLY pre-flight: what's in the inbox, what has documents, what's important:
+node bin/inbox-sorter.mjs review
+node bin/inbox-sorter.mjs review --list-attachments   # + every doc and its filenames
+
 # Preview (dry run) — see what would be labeled, change nothing:
 node bin/inbox-sorter.mjs sort
 

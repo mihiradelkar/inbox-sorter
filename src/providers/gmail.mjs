@@ -224,6 +224,38 @@ export const gmail = {
           body: JSON.stringify({ addLabelIds, removeLabelIds }),
         });
       },
+
+      /** Set of INBOX message ids matching a Gmail search (server-side, ids only
+       *  — cheap). Used for the attachment guardrail: idsMatching('has:attachment'). */
+      async idsMatching(query) {
+        const ids = new Set();
+        let pageToken = '';
+        do {
+          const params = new URLSearchParams({ maxResults: '500', q: query });
+          params.append('labelIds', 'INBOX');
+          if (pageToken) params.set('pageToken', pageToken);
+          const res = await apiFetch(`${API}/messages?${params}`, { headers });
+          const data = await res.json();
+          for (const m of data.messages || []) ids.add(m.id);
+          pageToken = data.nextPageToken || '';
+        } while (pageToken);
+        return ids;
+      },
+
+      /** Attachment filenames on one message (needs the full payload). */
+      async attachmentNames(id) {
+        const res = await apiFetch(`${API}/messages/${id}?format=full`, { headers });
+        const data = await res.json();
+        const names = [];
+        const walk = parts => {
+          for (const p of parts || []) {
+            if (p.filename) names.push(p.filename);
+            if (p.parts) walk(p.parts);
+          }
+        };
+        walk(data.payload?.parts);
+        return names;
+      },
     };
   },
 };
