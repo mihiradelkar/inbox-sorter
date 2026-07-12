@@ -3,9 +3,11 @@
  * Dry-run by default; `apply` writes. Provider-agnostic (works with any
  * provider that implements connect → { list, ensureLabels, apply, idsMatching }).
  *
- * SAFETY: by default the sorter NEVER archives an email that has an attachment
- * (it may still label it) — a blunt subject rule shouldn't move a document out
- * of your inbox. Pass archiveAttachments:true to override. Archiving only
+ * SAFETY: by default the sorter NEVER archives an email that (a) has an
+ * attachment, or (b) is starred or Gmail-flagged "important" — it may still
+ * label such mail, but a blunt subject rule shouldn't move a document (or a
+ * message you cared enough to flag) out of your inbox. Pass
+ * archiveAttachments:true / archiveFlagged:true to override. Archiving only
  * removes the INBOX label; nothing is ever deleted.
  */
 import { loadRules, classify } from './classify.mjs';
@@ -13,7 +15,7 @@ import { loadRules, classify } from './classify.mjs';
 export async function runSort({
   provider, env, rulesPath, query = '', max = 1000,
   apply = false, archive = false, unreadOnly = false,
-  archiveAttachments = false,
+  archiveAttachments = false, archiveFlagged = false,
 }) {
   const rules = loadRules(rulesPath);
   if (rules.labels.length === 0) throw new Error(`No labels defined in ${rulesPath}.`);
@@ -31,22 +33,29 @@ export async function runSort({
   const summary = {};
   let unsorted = 0;
   let protectedAttachments = 0;
+  let protectedFlagged = 0;
   for (const m of messages) {
     const label = classify(m, rules);
     if (!label) { unsorted++; continue; }
     const labelId = labelMap.get(label.name);
+    const labels = m.labelIds || [];
     const willArchive = archive && (label.archive ?? rules.archiveDefault);
     const hasAttachment = attachmentIds.has(m.id);
-    const needsLabel = !(m.labelIds || []).includes(labelId);
+    const isFlagged = labels.includes('STARRED') || labels.includes('IMPORTANT');
+    const needsLabel = !labels.includes(labelId);
+    // Archive guardrails: attachment-bearing and starred/"important" mail is
+    // kept in the inbox (still labeled) unless explicitly overridden.
     const blockedByAttachment = willArchive && hasAttachment;
+    const blockedByFlag = willArchive && !archiveFlagged && isFlagged;
     if (blockedByAttachment) protectedAttachments++;
-    const needsArchive = willArchive && !hasAttachment && (m.labelIds || []).includes('INBOX');
+    else if (blockedByFlag) protectedFlagged++;
+    const needsArchive = willArchive && !blockedByAttachment && !blockedByFlag && labels.includes('INBOX');
     if (!needsLabel && !needsArchive) continue;
     plan.push({ m, label: label.name, labelId, needsLabel, needsArchive });
     summary[label.name] = (summary[label.name] || 0) + 1;
   }
 
-  const base = { scanned: messages.length, unsorted, matched: plan.length, protectedAttachments, summary, plan };
+  const base = { scanned: messages.length, unsorted, matched: plan.length, protectedAttachments, protectedFlagged, summary, plan };
   if (!apply) return { mode: 'dry-run', ...base };
 
   let applied = 0;
