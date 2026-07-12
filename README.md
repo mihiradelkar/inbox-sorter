@@ -17,10 +17,13 @@ stub ready to fill in.
 
 ## Why two speeds?
 
-Running 4,000 emails through an LLM one by one is slow, costs real money, and
-gives different answers run-to-run. But ~80% of a personal inbox is newsletters,
-receipts, and notifications that a sender/subject rule nails for free and
-identically. So rules do the bulk; the LLM only handles the judgment calls.
+Running tens of thousands of emails through an LLM one by one is slow, costs
+real money, and gives different answers run-to-run. But a large share of a
+personal inbox is newsletters, receipts, banking, and notifications that a
+sender/subject rule nails for free and identically — *how* large depends on how
+well `rules.yml` fits your senders, so tuning it to your real inbox is the main
+lever (on a real 42k inbox, expanding the rules took auto-filing from ~44% to
+~70%). Rules do the bulk; the LLM only handles the judgment calls.
 
 ## Setup
 
@@ -42,6 +45,9 @@ The scope is `gmail.modify` (read + label + archive — never permanent delete).
   archive** any email that has an attachment — a blunt subject rule shouldn't
   push a document (invoice, contract, statement PDF) out of your inbox.
   (`--archive-attachments` overrides this; not recommended.)
+- **Starred & important mail is protected.** Messages you've starred or that
+  Gmail flags as *important* are labeled but never archived by default
+  (`--archive-flagged` overrides this; not recommended).
 - **Unmatched mail is left alone.** Anything that matches no rule stays in the
   inbox untouched — surfaced by `review` and `triage`, never archived.
 - **Always `review` then dry-run `sort` before `--apply`.**
@@ -72,11 +78,23 @@ node bin/inbox-sorter.mjs triage --unread --max 100
 **Always dry-run first.** Especially on a big backlog — check the bucket counts
 look sane before `--apply`.
 
+## Large inboxes
+
+Tested against a real ~42k-message inbox. The Gmail provider paces requests to
+stay under the per-user quota, retries transient network errors, and refreshes
+the OAuth access token mid-run (tokens expire after ~1h and a full scan can run
+longer). A full pass over tens of thousands of messages therefore takes a while
+(roughly `messages × 30ms`); if your Google Cloud project has higher quota, set
+`GMAIL_MIN_INTERVAL_MS=15` (or lower) to speed it up.
+
 ## Customizing the taxonomy
 
 Edit `rules.yml`. Each label lists `from:` and/or `subject:` substrings; a label
 matches if any of them hit. Label order = priority (first match wins). See the
-comments in `rules.yml`.
+comments in `rules.yml`. The shipped taxonomy — Banking, Receipts, Finance,
+Travel, Shopping, Jobs, Learning, Social, Newsletters, Promotions,
+Notifications — is a starting point; tune the patterns to your own senders (the
+`review` command's bucket counts show where the gaps are).
 
 ## Triage in Claude Code
 
@@ -100,3 +118,7 @@ Implement `src/providers/outlook.mjs` against the same interface Gmail uses
 (`auth` / `connect` → `list` / `ensureLabels` / `apply`) over the Microsoft
 Graph API. The stub documents the endpoint mapping. Everything above `sort.mjs`
 is provider-agnostic and won't change.
+
+## License
+
+[MIT](LICENSE) © Mihir Adelkar
