@@ -13,6 +13,15 @@
 archive_after_label: true
 
 labels:
+  # Banks, brokers, mutual-fund registrars and insurers (kept high-priority so
+  # anything from a financial institution lands here regardless of subject).
+  Banking:
+    from: ["saraswatbank", "hdfcbank", "hdfcfund", "kotak.in", "@sc.com", "standardchartered",
+           "sbmbank", "zerodha", "kfintech", "camsonline", "njindiaonline", "@nse.co.in",
+           "bseindia", "licindia", "careinsurance", "utimf", "nipponindia", "@quant.in",
+           "icicibank", "axisbank", "@sbi.", "@sbicard"]
+    subject: ["account statement", "transaction alert", "e-statement", "mutual fund", "your folio", "sip installment"]
+
   Receipts:
     from: ["@stripe.com", "billing@", "receipts@", "noreply@amazon", "invoice@"]
     subject: ["receipt", "invoice", "order #", "your order", "payment received", "payment confirmation"]
@@ -22,12 +31,21 @@ labels:
     subject: ["statement is ready", "account alert", "your statement"]
 
   Travel:
-    from: ["@united.com", "@delta.com", "@aa.com", "@airbnb.com", "@booking.com", "@expedia"]
+    from: ["@united.com", "@delta.com", "@aa.com", "@airbnb.com", "@booking.com", "@expedia",
+           "uber.com", "lyft.com", "@ola", "noreply-travel@google.com"]
     subject: ["itinerary", "boarding pass", "reservation", "flight confirmation", "check-in", "trip to"]
 
   Shopping:
     from: ["@amazon.", "@ebay.", "@etsy.com", "shipment-tracking@"]
     subject: ["shipped", "out for delivery", "delivered", "tracking number", "your package"]
+
+  Jobs:
+    from: ["tcsion.com", "digialm.com", "naukri", "indeed.com", "@monster."]
+    subject: ["job alert", "placement", "application received", "assessment invite"]
+
+  Learning:
+    from: ["educative.io", "duolingo.com", "chegg.com", "coursera", "udemy", "@edx.org"]
+    subject: []
 
   Social:
     from: ["@facebookmail.com", "@linkedin.com", "@x.com", "@twitter.com", "@instagram.com", "@reddit"]
@@ -38,7 +56,11 @@ labels:
     subject: ["newsletter", "weekly digest", "this week in", "your daily"]
 
   Promotions:
-    from: ["marketing@", "promo@", "deals@", "offers@", "no-reply@e."]
+    from: ["marketing@", "promo@", "deals@", "offers@", "no-reply@e.",
+           "nike.com", "underarmour.com", "rakuten.com", "walgreens.com", "bestbuy.com",
+           "aliexpress.com", "marshalls.com", "temuemail.com", "@temu.", "lindtusa.com",
+           "michaelkors", "chipotle.com", "mlbemail.com", "tatacliq", "goniyomx.com",
+           "insideapple.apple.com", "payback.in"]
     subject: ["% off", "sale", "save now", "limited time", "don't miss", "flash sale", "coupon", "discount"]
 
   Notifications:
