@@ -36,7 +36,8 @@ export async function rateGate() {
 // --- HTTP: rate-gated, with retry on 429/5xx AND thrown network errors -------
 // Matters at 40k-message scale: a transient ECONNRESET must not kill a long run,
 // and a 429 needs a wait long enough to clear the per-minute quota window.
-export async function apiFetch(url, opts = {}, { retries = 6 } = {}) {
+export async function apiFetch(url, opts = {}, { retries = 6, onUnauthorized } = {}) {
+  let refreshed = false;
   for (let attempt = 0; ; attempt++) {
     await rateGate();
     let res;
@@ -48,6 +49,13 @@ export async function apiFetch(url, opts = {}, { retries = 6 } = {}) {
       continue;
     }
     if (res.ok) return res;
+    // Access token expired mid-run (Gmail tokens last ~1h; a full scan can
+    // outlive one). Refresh once via the caller's hook and retry immediately.
+    if (res.status === 401 && onUnauthorized && !refreshed) {
+      refreshed = true;
+      opts = { ...opts, headers: { ...opts.headers, ...(await onUnauthorized()) } };
+      continue;
+    }
     if ((res.status === 429 || res.status >= 500) && attempt < retries) {
       const retryAfter = Number(res.headers.get('retry-after')); // seconds, if provided
       const wait = res.status === 429
@@ -92,10 +100,10 @@ function collapse(s, max = 240) {
 const ENTITIES = { '&amp;': '&', '&#39;': "'", '&quot;': '"', '&lt;': '<', '&gt;': '>', '&nbsp;': ' ' };
 const decode = s => String(s || '').replace(/&amp;|&#39;|&quot;|&lt;|&gt;|&nbsp;/g, m => ENTITIES[m]);
 
-async function fetchMeta(id, headers) {
+async function fetchMeta(id, req) {
   const url = `${API}/messages/${id}?format=metadata` +
     '&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date';
-  const res = await apiFetch(url, { headers });
+  const res = await req(url);
   const data = await res.json();
   const h = {};
   for (const hdr of data.payload?.headers || []) h[hdr.name.toLowerCase()] = hdr.value;
@@ -188,14 +196,19 @@ export const gmail = {
     if (!env.refreshToken) {
       throw new Error('No GMAIL_REFRESH_TOKEN in .env. Run: node bin/inbox-sorter.mjs auth');
     }
-    const token = await getAccessToken(env);
-    const headers = { Authorization: `Bearer ${token}` };
+    let token = await getAccessToken(env);
+    const authHeader = () => ({ Authorization: `Bearer ${token}` });
+    // Access tokens expire ~1h; a full scan can outlive one. Every request goes
+    // through req(), which injects the current token and refreshes it on a 401.
+    const onUnauthorized = async () => { token = await getAccessToken(env); return authHeader(); };
+    const req = (url, opts = {}) =>
+      apiFetch(url, { ...opts, headers: { ...authHeader(), ...opts.headers } }, { onUnauthorized });
 
     // Cache the label map lazily; ensureLabels creates any that are missing.
     let labelCache = null;
     async function loadLabels() {
       if (labelCache) return labelCache;
-      const res = await apiFetch(`${API}/labels`, { headers });
+      const res = await req(`${API}/labels`);
       const data = await res.json();
       labelCache = new Map((data.labels || []).map(l => [l.name, l.id]));
       return labelCache;
@@ -212,7 +225,7 @@ export const gmail = {
           if (q) params.set('q', q);
           params.append('labelIds', 'INBOX');
           if (pageToken) params.set('pageToken', pageToken);
-          const res = await apiFetch(`${API}/messages?${params}`, { headers });
+          const res = await req(`${API}/messages?${params}`);
           const data = await res.json();
           for (const m of data.messages || []) ids.push(m.id);
           pageToken = data.nextPageToken || '';
@@ -222,7 +235,7 @@ export const gmail = {
         const out = [];
         const CONCURRENCY = 10;
         for (let i = 0; i < capped.length; i += CONCURRENCY) {
-          const rows = await Promise.all(capped.slice(i, i + CONCURRENCY).map(id => fetchMeta(id, headers)));
+          const rows = await Promise.all(capped.slice(i, i + CONCURRENCY).map(id => fetchMeta(id, req)));
           out.push(...rows);
         }
         return out;
@@ -233,9 +246,9 @@ export const gmail = {
         const map = await loadLabels();
         for (const name of names) {
           if (map.has(name)) continue;
-          const res = await apiFetch(`${API}/labels`, {
+          const res = await req(`${API}/labels`, {
             method: 'POST',
-            headers: { ...headers, 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               name,
               labelListVisibility: 'labelShow',
@@ -250,9 +263,9 @@ export const gmail = {
 
       /** Add/remove labels on one message (removeLabelIds:['INBOX'] = archive). */
       async apply(id, { addLabelIds = [], removeLabelIds = [] }) {
-        await apiFetch(`${API}/messages/${id}/modify`, {
+        await req(`${API}/messages/${id}/modify`, {
           method: 'POST',
-          headers: { ...headers, 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ addLabelIds, removeLabelIds }),
         });
       },
@@ -266,7 +279,7 @@ export const gmail = {
           const params = new URLSearchParams({ maxResults: '500', q: query });
           params.append('labelIds', 'INBOX');
           if (pageToken) params.set('pageToken', pageToken);
-          const res = await apiFetch(`${API}/messages?${params}`, { headers });
+          const res = await req(`${API}/messages?${params}`);
           const data = await res.json();
           for (const m of data.messages || []) ids.add(m.id);
           pageToken = data.nextPageToken || '';
@@ -276,7 +289,7 @@ export const gmail = {
 
       /** Attachment filenames on one message (needs the full payload). */
       async attachmentNames(id) {
-        const res = await apiFetch(`${API}/messages/${id}?format=full`, { headers });
+        const res = await req(`${API}/messages/${id}?format=full`);
         const data = await res.json();
         const names = [];
         const walk = parts => {
