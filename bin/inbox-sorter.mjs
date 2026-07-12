@@ -18,6 +18,8 @@
  *   --unread               only unread messages
  *   --archive-attachments  DANGER: let --archive move attachment-bearing mail too
  *                          (default: attachments are protected and never archived)
+ *   --archive-flagged      DANGER: let --archive move starred / "important" mail too
+ *                          (default: starred + important mail is protected)
  *   --list-attachments     (review) list attachment-bearing mail + filenames
  */
 import 'dotenv/config';
@@ -72,6 +74,7 @@ try {
       archive: flag('archive'),
       unreadOnly: flag('unread'),
       archiveAttachments: flag('archive-attachments'),
+      archiveFlagged: flag('archive-flagged'),
     });
     printSort(r);
 
@@ -105,6 +108,10 @@ function printSort(r) {
   if (r.protectedAttachments > 0) {
     console.log(`  🛡  ${r.protectedAttachments} matched message(s) have attachments — labeled but NOT archived (kept in inbox).`);
     console.log('     Override with --archive-attachments (not recommended).\n');
+  }
+  if (r.protectedFlagged > 0) {
+    console.log(`  🛡  ${r.protectedFlagged} matched message(s) are starred / "important" — labeled but NOT archived (kept in inbox).`);
+    console.log('     Override with --archive-flagged (not recommended).\n');
   }
   if (r.mode === 'dry-run') {
     console.log('  DRY RUN — nothing changed.');
