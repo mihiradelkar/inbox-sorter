@@ -14,14 +14,46 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 export const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.modify';
 
-// --- HTTP with retry/backoff on 429 + 5xx (matters at 4k-message scale) -----
-async function apiFetch(url, opts = {}, { retries = 4 } = {}) {
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// --- Global rate limiter -----------------------------------------------------
+// Cap request *starts* to one per MIN_INTERVAL_MS across the whole process so a
+// large scan (tens of thousands of messages) stays under Gmail's per-user
+// per-minute quota instead of bursting past it and getting 429'd to death.
+// 30ms ≈ 33 req/s ≈ ~2000/min — proven safe on a 42k-message inbox. Tune via
+// GMAIL_MIN_INTERVAL_MS (lower = faster) if your project has higher quota.
+const MIN_INTERVAL_MS = Number(process.env.GMAIL_MIN_INTERVAL_MS ?? 30);
+const RATE_LIMIT_WAIT_MS = Number(process.env.GMAIL_RATELIMIT_WAIT_MS ?? 30000);
+let nextSlot = 0;
+export async function rateGate() {
+  const now = Date.now();
+  const slot = Math.max(now, nextSlot); // reserve the next free slot (JS is single-threaded, so this is atomic)
+  nextSlot = slot + MIN_INTERVAL_MS;
+  const wait = slot - now;
+  if (wait > 0) await sleep(wait);
+}
+
+// --- HTTP: rate-gated, with retry on 429/5xx AND thrown network errors -------
+// Matters at 40k-message scale: a transient ECONNRESET must not kill a long run,
+// and a 429 needs a wait long enough to clear the per-minute quota window.
+export async function apiFetch(url, opts = {}, { retries = 6 } = {}) {
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(url, opts);
+    await rateGate();
+    let res;
+    try {
+      res = await fetch(url, opts);
+    } catch (e) { // network-level failure (ECONNRESET, DNS, TLS) — not an HTTP status
+      if (attempt >= retries) throw e;
+      await sleep(Math.min(1000 * 2 ** attempt, 20000) + Math.random() * 500);
+      continue;
+    }
     if (res.ok) return res;
     if ((res.status === 429 || res.status >= 500) && attempt < retries) {
-      const wait = Math.min(2000 * 2 ** attempt, 15000) + Math.random() * 500;
-      await new Promise(r => setTimeout(r, wait));
+      const retryAfter = Number(res.headers.get('retry-after')); // seconds, if provided
+      const wait = res.status === 429
+        ? (Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : RATE_LIMIT_WAIT_MS) + Math.random() * 1000
+        : Math.min(2000 * 2 ** attempt, 15000) + Math.random() * 500;
+      await sleep(wait);
       continue;
     }
     const body = await res.json().catch(() => ({}));
