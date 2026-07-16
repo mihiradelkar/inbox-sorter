@@ -19,11 +19,12 @@ labels:
     from: ["saraswatbank", "hdfcbank", "hdfcfund", "kotak.in", "@sc.com", "standardchartered",
            "sbmbank", "zerodha", "kfintech", "camsonline", "njindiaonline", "@nse.co.in",
            "bseindia", "licindia", "careinsurance", "utimf", "nipponindia", "@quant.in",
-           "icicibank", "axisbank", "@sbi.", "@sbicard"]
+           "icicibank", "axisbank", "@sbi.", "@sbicard",
+           "binance.com", "cred.club", "santander", "paytmmoney", "dspim", "ppfas", "hdfclife", "bankbazaar"]
     subject: ["account statement", "transaction alert", "e-statement", "mutual fund", "your folio", "sip installment"]
 
   Receipts:
-    from: ["@stripe.com", "billing@", "receipts@", "noreply@amazon", "invoice@"]
+    from: ["@stripe.com", "billing@", "receipts@", "noreply@amazon", "invoice@", "vodafoneidea", "vodafone"]
     subject: ["receipt", "invoice", "order #", "your order", "payment received", "payment confirmation"]
 
   Finance:
@@ -32,7 +33,7 @@ labels:
 
   Travel:
     from: ["@united.com", "@delta.com", "@aa.com", "@airbnb.com", "@booking.com", "@expedia",
-           "uber.com", "lyft.com", "@ola", "noreply-travel@google.com"]
+           "uber.com", "lyft.com", "@ola", "noreply-travel@google.com", "zoomcar.com", "ms.aa.com"]
     subject: ["itinerary", "boarding pass", "reservation", "flight confirmation", "check-in", "trip to"]
 
   Shopping:
@@ -44,11 +45,18 @@ labels:
     subject: ["job alert", "placement", "application received", "assessment invite"]
 
   Learning:
-    from: ["educative.io", "duolingo.com", "chegg.com", "coursera", "udemy", "@edx.org"]
+    from: ["educative.io", "duolingo.com", "chegg.com", "coursera", "udemy", "edx.org",
+           "scaler.com", "upgrad.com", "grammarly.com", "scrumstudy"]
+    subject: []
+
+  # Universities and grad-school admissions / study-abroad consultants.
+  Education:
+    from: ["fuqua.duke.edu", "pace.edu", "drexel.edu", "case.edu", "stjohns.edu",
+           "kccemsr", "collegepond.com", "leapscholar", "vidyalankar"]
     subject: []
 
   Social:
-    from: ["@facebookmail.com", "@linkedin.com", "@x.com", "@twitter.com", "@instagram.com", "@reddit"]
+    from: ["@facebookmail.com", "@linkedin.com", "@x.com", "@twitter.com", "@instagram.com", "@reddit", "quora.com"]
     subject: ["mentioned you", "tagged you", "new connection", "sent you a", "commented on"]
 
   Newsletters:
@@ -60,9 +68,12 @@ labels:
            "nike.com", "underarmour.com", "rakuten.com", "walgreens.com", "bestbuy.com",
            "aliexpress.com", "marshalls.com", "temuemail.com", "@temu.", "lindtusa.com",
            "michaelkors", "chipotle.com", "mlbemail.com", "tatacliq", "goniyomx.com",
-           "insideapple.apple.com", "payback.in"]
+           "insideapple.apple.com", "payback.in",
+           "gapfactory", "subway.com", "dunkinrewards", "starbucks.com", "target.com",
+           "myntra.com", "shakeshack", "roadid.com", "dbrand.com", "columbia.com"]
     subject: ["% off", "sale", "save now", "limited time", "don't miss", "flash sale", "coupon", "discount"]
 
   Notifications:
-    from: ["no-reply@", "noreply@", "donotreply@", "automated@", "notifications@"]
+    from: ["no-reply@", "noreply@", "donotreply@", "automated@", "notifications@",
+           "adobe.com", "codepen.io", "azuredevops", "maps-timeline@google"]
     subject: ["security code", "verification code", "verify your", "confirm your email", "sign-in", "password reset"]
