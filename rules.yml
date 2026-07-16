@@ -44,6 +44,13 @@ labels:
     from: ["tcsion.com", "digialm.com", "naukri", "indeed.com", "@monster."]
     subject: ["job alert", "placement", "application received", "assessment invite"]
 
+  # Work/project notifications (e.g. Azure DevOps work items). Organized but
+  # never archived — this is work history the user wants to keep visible.
+  Work:
+    from: ["azuredevops"]
+    subject: []
+    archive: false
+
   Learning:
     from: ["educative.io", "duolingo.com", "chegg.com", "coursera", "udemy", "edx.org",
            "scaler.com", "upgrad.com", "grammarly.com", "scrumstudy"]
@@ -75,5 +82,5 @@ labels:
 
   Notifications:
     from: ["no-reply@", "noreply@", "donotreply@", "automated@", "notifications@",
-           "adobe.com", "codepen.io", "azuredevops", "maps-timeline@google"]
+           "adobe.com", "codepen.io", "maps-timeline@google"]
     subject: ["security code", "verification code", "verify your", "confirm your email", "sign-in", "password reset"]
